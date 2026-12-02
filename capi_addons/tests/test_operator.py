@@ -165,6 +165,96 @@ class TestOperator(unittest.IsolatedAsyncioTestCase):
         expected_empty_checksum = hashlib.sha256(b"").hexdigest()
         self.assertEqual(empty_checksum, expected_empty_checksum)
 
+    def test_config_annotation_name(self):
+        names = [
+            "test-config",
+            "a" * 63,
+            "a" * 64,
+            "ci-46116898315-flatcar-x86-64-1-36-to-1-37-nvidia-gpu-operator-config",
+        ]
+        for name in names:
+            with self.subTest(name=name):
+                result = operator.config_annotation_name(name)
+                self.assertLessEqual(len(result), 63)
+                self.assertRegex(result, r"^[a-z0-9][a-z0-9_.-]*[a-z0-9]$")
+                if len(name) <= 63:
+                    self.assertEqual(result, name)
+                else:
+                    self.assertIn("_", result)
+
+        self.assertNotEqual(
+            operator.config_annotation_name("a" * 64 + "x"),
+            operator.config_annotation_name("a" * 64 + "y"),
+        )
+
+    @mock.patch("capi_addons.operator.registry")
+    async def test_handle_config_event_long_name(self, mock_registry):
+        name = "ci-46116898315-flatcar-x86-64-1-36-to-1-37-nvidia-gpu-operator-config"
+        addon = mock.Mock()
+        addon.metadata.name = "test-addon"
+        addon.metadata.namespace = "test-namespace"
+        addon.metadata.annotations = {}
+        mock_registry.get_model_instance.return_value = addon
+        crd = mock.Mock(
+            api_group="example.group",
+            plural_name="addons",
+            versions={"v1": mock.Mock(storage=True)},
+        )
+        mock_registry.__iter__.side_effect = lambda: iter([crd])
+        resource = MockResource(items=[{}])
+        ekapi = mock.Mock(resource=mock.AsyncMock(return_value=resource))
+        ek_client = mock.Mock()
+        ek_client.api.return_value = ekapi
+
+        for prefix in ("secret.addons.stackhpc.com", "configmap.addons.stackhpc.com"):
+            previous_key = None
+            for event, data in (
+                ("ADDED", {"foo": "bar"}),
+                ("MODIFIED", {"foo": "baz"}),
+                ("DELETED", {}),
+            ):
+                with self.subTest(prefix=prefix, event=event):
+                    resource.patch.reset_mock()
+                    args = (
+                        ek_client,
+                        event,
+                        name,
+                        "test-namespace",
+                        {"data": data},
+                        prefix,
+                    )
+                    await operator.handle_config_event(*args)
+                    resource.patch.assert_awaited_once()
+                    self.assertEqual(
+                        resource.list_kwargs,
+                        {
+                            "labels": {f"{name}.{prefix}/uses": operator.PRESENT},
+                            "namespace": "test-namespace",
+                        },
+                    )
+                    annotations = resource.patch.call_args.args[1]["metadata"][
+                        "annotations"
+                    ]
+                    self.assertEqual(len(annotations), 1)
+                    key, value = next(iter(annotations.items()))
+                    key_prefix, key_name = key.split("/", 1)
+                    self.assertEqual(key_prefix, prefix)
+                    self.assertLessEqual(len(key_name), 63)
+                    if previous_key is not None:
+                        self.assertEqual(key, previous_key)
+                    previous_key = key
+                    expected = (
+                        "deleted"
+                        if event == "DELETED"
+                        else hashlib.sha256(f"foo={data['foo']}".encode()).hexdigest()
+                    )
+                    self.assertEqual(value, expected)
+
+                    addon.metadata.annotations.update(annotations)
+                    resource.patch.reset_mock()
+                    await operator.handle_config_event(*args)
+                    resource.patch.assert_not_awaited()
+
     @mock.patch("capi_addons.operator.registry")
     async def test_handle_config_event_deleted(self, mock_registry):
         addon_metadata = mock.Mock()
