@@ -419,6 +419,15 @@ def compute_checksum(data):
     return hashlib.sha256(data_str).hexdigest()
 
 
+def config_annotation_name(name):
+    """Keep config annotation names within the Kubernetes 63-character limit."""
+    if len(name) <= 63:
+        return name
+    # The underscore distinguishes these keys from valid Secret/ConfigMap names.
+    digest = hashlib.sha256(name.encode()).hexdigest()[:32]
+    return f"{name[:30]}_{digest}"
+
+
 async def handle_config_event(
     ek_client,
     type,  # noqa: A002
@@ -449,7 +458,7 @@ async def handle_config_event(
             labels={f"{name}.{annotation_prefix}/uses": PRESENT}, namespace=namespace
         ):
             addon = registry.get_model_instance(addon_obj)
-            annotation = f"{annotation_prefix}/{name}"
+            annotation = f"{annotation_prefix}/{config_annotation_name(name)}"
             # If the annotation is already set to the correct value, we are done
             if addon.metadata.annotations.get(annotation) == annotation_value:
                 continue
