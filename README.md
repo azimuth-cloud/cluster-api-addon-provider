@@ -6,25 +6,10 @@ that provides
 [custom resources](https://kubernetes.io/docs/concepts/extend-kubernetes/api-extension/custom-resources/)
 for defining addons for [Cluster API](https://cluster-api.sigs.k8s.io/) clusters.
 
-The resources exposed by this provider differ from the
-[Cluster API ClusterResourceSet](https://cluster-api.sigs.k8s.io/tasks/experimental-features/cluster-resource-set.html) in the following significant ways:
-
-  1. They support reconciliation, i.e. the resources on the target cluster are updated
-     when the addon resource is modified. `ClusterResourceSet` is a one-shot dump of manifests
-     onto the target cluster.
-  2. They can install addons using Helm charts as well as plain manifests.
-  3. Addons are able to access information about the Cluster API cluster and use it to
-     generate configuration (e.g. Helm values or manifests). This is especially useful
-     for values that are unknown at the time the addon resources are created, e.g. the
-     ID of a network that is created by an infrastructure provider.
-
-The Cluster API addon provider currently supports two sources for addons:
-
-  * A Helm chart from a [chart repository](https://helm.sh/docs/topics/chart_repository/)
-  * Vanilla manifests
-
-Additional addon sources (e.g. `Kustomization`s) and Helm chart sources (e.g. fixed URLs
-and OCI repositories) will likely be added in the future.
+Install the provider on the management cluster and create addons in the same namespace as the Cluster API `Cluster` they belong to.
+Use a `HelmRelease` for a chart from a Helm repository or OCI registry, or `Manifests` for plain Kubernetes YAML.
+The provider reconciles the release on the target cluster when the addon changes.
+Templates can use information that only becomes available after provisioning, such as an OpenStack network ID.
 
 ## Installation
 
@@ -38,6 +23,23 @@ helm upgrade \
   capi-addons/cluster-api-addon-provider \
   --install
 ```
+
+## Checking an addon
+
+The [Calico example](./examples/calico.yaml) defines a `HelmRelease`.
+The [OpenStack cloud config example](./examples/cloud-config.yaml) uses `Manifests` to create a Secret.
+Adapt the cluster name and chart version to your installation before using the examples.
+
+For the Calico example, set the two contexts to your kubeconfig context names and `CLUSTER_NAMESPACE` to the namespace containing the Cluster API cluster.
+Check the addon on the management cluster and the release on the workload cluster:
+
+```sh
+kubectl --context "$MANAGEMENT_CONTEXT" -n "$CLUSTER_NAMESPACE" get helmreleases.addons.stackhpc.com example-cni-calico
+helm --kube-context "$WORKLOAD_CONTEXT" -n tigera-operator status cni-calico
+```
+
+The addon shows phase `Deployed` after a successful installation.
+If it shows `Failed`, use `kubectl describe` on the same resource to read the failure message.
 
 ## Templates
 

@@ -5,6 +5,9 @@ Please check for relevant issues and PRs before opening a new one of your own.
 
 ## Making a contribution
 
+Run `uv run tox` from the repository root for the Python checks that run in CI.
+These checks do not need access to a cloud.
+
 ### Running integration tests
 
 When raising a PR from a forked repository integration tests cannot run in the
