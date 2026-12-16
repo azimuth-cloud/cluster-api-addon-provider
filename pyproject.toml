@@ -40,7 +40,11 @@ exclude = [
 
 [tool.uv]
 exclude-newer = "7 days"
-exclude-newer-package = { certifi = false }
+[tool.uv.exclude-newer-package]
+configomatic = false
+easykube = false
+kube-custom-resource = false
+pyhelm3 = false
 
 [tool.black]
 line-length = 88
